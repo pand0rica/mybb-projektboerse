@@ -158,6 +158,49 @@ pending → active → open → implementation → completed
   setting group. A user counts as a team member if their primary OR any
   additional group matches.
 
+## For developers: hooks
+
+Projektbörse fires its own hooks so other plugins (for example a points or
+economy plugin) can react to activity. Register a listener as usual with
+`$plugins->add_hook('<hook>', 'yourplugin_function');`. The listener receives one
+argument: an array with the keys listed below (passed by reference, but
+Projektbörse does not read it back). All IDs are integers.
+
+| Hook | Fired | Arguments |
+|---|---|---|
+| `projektboerse_project_created` | after a project was submitted (status `pending`) | `pid`, `uid` (submitter), `project` (DB row) |
+| `projektboerse_status_changed` | after every project status change (approve, open for applications, start of implementation, complete, reopen, reject, archive, deadline task) | `pid`, `old_status`, `new_status`, `actor_uid`, `project`, `implementer_uids` |
+| `projektboerse_comment_created` | after a feedback comment was saved | `cid`, `pid`, `uid` (author) |
+| `projektboerse_application_created` | after an application was submitted | `aid`, `pid`, `uid` (applicant) |
+| `projektboerse_application_accepted` | after an application was accepted (the applicant is now an implementer) | `aid`, `pid`, `uid` (applicant), `reviewed_by_uid` |
+
+Notes on `projektboerse_status_changed`:
+
+- `actor_uid` is the user who triggered the change; `0` means the system (the
+  deadline task or an automatic follow-up such as an approval whose feedback
+  deadline has already passed).
+- `implementer_uids` lists the implementers **at the moment of the change**, read
+  before anything is removed. On `completed` these are the people who finished the
+  project; on `implementation → open` (reopen) they are the implementers that were
+  just removed.
+- `project` is the project row **after** the change.
+- The hook only fires when the status actually changes. An approval can be followed
+  immediately by `active → open`; the hooks arrive in that order.
+
+```php
+$plugins->add_hook('projektboerse_status_changed', 'myplugin_projektboerse_status');
+
+function myplugin_projektboerse_status(array &$args): void
+{
+    if ($args['new_status'] !== 'completed') {
+        return;
+    }
+    foreach ($args['implementer_uids'] as $uid) {
+        // reward each implementer …
+    }
+}
+```
+
 ## Uninstallation
 
 1. **ACP → Configuration → Plugins** → *Deactivate* Projektbörse. This

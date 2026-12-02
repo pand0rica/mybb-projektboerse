@@ -250,6 +250,28 @@ class Projektboerse
 
         return count(array_intersect($allowed_groups, $user_groups)) > 0;
     }
+
+    /**
+     * Feuert einen eigenen Projektbörse-Hook, damit andere Plugins (z.B.
+     * RPG Economy) auf Aktivitäten reagieren können. Die Argumente werden als
+     * Array übergeben (MyBB reicht sie per Referenz an die Listener weiter).
+     *
+     * Defensiv: Ohne $plugins (z.B. in exotischen CLI-Kontexten) passiert
+     * nichts – ein fehlender Hook-Manager darf den Workflow nie brechen.
+     *
+     * @param string $hook Hook-Name (Präfix projektboerse_).
+     * @param array  $args Hook-Argumente.
+     */
+    public static function run_hook(string $hook, array $args): void
+    {
+        global $plugins;
+
+        if (!isset($plugins) || !is_object($plugins)) {
+            return;
+        }
+
+        $plugins->run_hooks($hook, $args);
+    }
 }
 
 /**
@@ -320,6 +342,12 @@ class ProjektboerseProject
         // Kein group_assigned-Alert an dieser Stelle: das Projekt ist noch
         // 'pending' und für Gruppenmitglieder nicht sichtbar (can_view_project).
         // Der Alert folgt bei der Freigabe in change_status().
+
+        Projektboerse::run_hook('projektboerse_project_created', [
+            'pid'     => $pid,
+            'uid'     => (int)$mybb->user['uid'],
+            'project' => self::get($pid) ?: [],
+        ]);
 
         return $pid;
     }
@@ -408,11 +436,15 @@ class ProjektboerseProject
     /**
      * Setzt den Status eines Projekts und führt Workflow-Aktionen aus.
      *
-     * @param int    $pid             Projekt-ID.
-     * @param string $new_status      Ziel-Status.
-     * @param int    $approved_by_uid User-ID des Genehmigers (für pending → active).
+     * Feuert danach den Hook projektboerse_status_changed (siehe
+     * fire_status_changed()).
+     *
+     * @param int    $pid        Projekt-ID.
+     * @param string $new_status Ziel-Status.
+     * @param int    $actor_uid  User-ID der auslösenden Person (0 = System/Task).
+     *                           Bei pending → active zugleich die genehmigende Person.
      */
-    public static function change_status(int $pid, string $new_status, int $approved_by_uid = 0): bool
+    public static function change_status(int $pid, string $new_status, int $actor_uid = 0): bool
     {
         global $db, $mybb;
 
@@ -423,15 +455,20 @@ class ProjektboerseProject
 
         $old_status = (string)$project['status'];
 
+        // Umsetzende VOR jeder Änderung lesen: bei implementation → open werden
+        // sie unten gelöscht, Listener (z.B. Punktevergabe bei completed)
+        // brauchen aber den Stand zum Zeitpunkt des Wechsels.
+        $implementer_uids = self::get_implementers($pid);
+
         $update_data = [
             'status'     => $db->escape_string($new_status),
             'updated_at' => date('Y-m-d H:i:s'),
         ];
 
         // pending → active (Freigabe).
-        if ($new_status === 'active' && $approved_by_uid > 0) {
+        if ($new_status === 'active' && $old_status === 'pending' && $actor_uid > 0) {
             $update_data['approved_at']     = date('Y-m-d H:i:s');
-            $update_data['approved_by_uid'] = $approved_by_uid;
+            $update_data['approved_by_uid'] = $actor_uid;
 
             if (empty($project['feedback_deadline'])) {
                 $default_days = max(1, (int)$mybb->settings['projektboerse_default_feedback_days']);
@@ -468,6 +505,11 @@ class ProjektboerseProject
             ProjektboerseAlert::send_group_assigned_alert($pid, self::get_group_ids($pid));
         }
 
+        // Hook vor reconcile_deadlines(): löst die Freigabe direkt einen
+        // weiteren Wechsel (active → open) aus, kommen die Hooks so in
+        // chronologischer Reihenfolge an.
+        self::fire_status_changed($pid, $old_status, $new_status, $actor_uid, $implementer_uids);
+
         // Sicherung gegen "Approve mit bereits abgelaufener Feedback-Deadline":
         // wenn das Projekt frisch auf active steht, die Deadlines aber schon
         // in der Vergangenheit liegen, ziehen wir den Status direkt nach.
@@ -486,6 +528,32 @@ class ProjektboerseProject
         }
 
         return true;
+    }
+
+    /**
+     * Feuert den Hook projektboerse_status_changed.
+     *
+     * Argumente: pid, old_status, new_status, actor_uid (0 = System/Task),
+     * project (Datensatz nach dem Wechsel), implementer_uids (Umsetzende
+     * zum Zeitpunkt des Wechsels – bei implementation → open also die
+     * gerade entfernten).
+     *
+     * Kein Hook, wenn sich der Status nicht ändert.
+     */
+    private static function fire_status_changed(int $pid, string $old_status, string $new_status, int $actor_uid, array $implementer_uids): void
+    {
+        if ($old_status === $new_status) {
+            return;
+        }
+
+        Projektboerse::run_hook('projektboerse_status_changed', [
+            'pid'              => $pid,
+            'old_status'       => $old_status,
+            'new_status'       => $new_status,
+            'actor_uid'        => $actor_uid,
+            'project'          => self::get($pid) ?: [],
+            'implementer_uids' => array_values(array_map('intval', $implementer_uids)),
+        ]);
     }
 
     /**
@@ -603,12 +671,16 @@ class ProjektboerseProject
             return false;
         }
 
+        $implementer_uids = self::get_implementers($pid);
+
         $db->update_query('projektboerse_projects', [
             'status'     => 'rejected',
             'updated_at' => date('Y-m-d H:i:s'),
         ], "pid = " . (int)$pid);
 
         ProjektboerseAlert::send_rejected_alert($pid, $reason);
+
+        self::fire_status_changed($pid, (string)$project['status'], 'rejected', $rejected_by_uid, $implementer_uids);
 
         return true;
     }
@@ -625,12 +697,16 @@ class ProjektboerseProject
             return false;
         }
 
+        $implementer_uids = self::get_implementers($pid);
+
         $db->update_query('projektboerse_projects', [
             'status'     => 'archived',
             'updated_at' => date('Y-m-d H:i:s'),
         ], "pid = " . (int)$pid);
 
         ProjektboerseAlert::send_archived_alert($pid);
+
+        self::fire_status_changed($pid, (string)$project['status'], 'archived', $archived_by_uid, $implementer_uids);
 
         return true;
     }
@@ -644,7 +720,7 @@ class ProjektboerseProject
         if (!$project) {
             return false;
         }
-        return self::change_status($pid, 'completed');
+        return self::change_status($pid, 'completed', $completed_by_uid);
     }
 
     /**
@@ -656,7 +732,7 @@ class ProjektboerseProject
         if (!$project || $project['status'] !== 'implementation') {
             return false;
         }
-        return self::change_status($pid, 'open');
+        return self::change_status($pid, 'open', $reopened_by_uid);
     }
 
     /**
@@ -671,7 +747,7 @@ class ProjektboerseProject
         if (!$project || $project['status'] !== 'active') {
             return false;
         }
-        return self::change_status($pid, 'open');
+        return self::change_status($pid, 'open', $opened_by_uid);
     }
 
     /**
@@ -892,6 +968,14 @@ class ProjektboerseApplication
 
         ProjektboerseAlert::send_new_application_alert($pid, $aid);
 
+        if ($aid > 0) {
+            Projektboerse::run_hook('projektboerse_application_created', [
+                'aid' => $aid,
+                'pid' => (int)$pid,
+                'uid' => (int)$mybb->user['uid'],
+            ]);
+        }
+
         return ['success' => true, 'aid' => $aid];
     }
 
@@ -942,10 +1026,17 @@ class ProjektboerseApplication
         // erneuter change_status() würde nur updated_at anfassen.
         $project = ProjektboerseProject::get($pid);
         if ($project && $project['status'] !== 'implementation') {
-            ProjektboerseProject::change_status($pid, 'implementation');
+            ProjektboerseProject::change_status($pid, 'implementation', $reviewed_by_uid);
         }
 
         ProjektboerseAlert::send_application_accepted_alert($aid);
+
+        Projektboerse::run_hook('projektboerse_application_accepted', [
+            'aid'             => (int)$aid,
+            'pid'             => $pid,
+            'uid'             => (int)$application['uid'],
+            'reviewed_by_uid' => (int)$reviewed_by_uid,
+        ]);
 
         return ['success' => true, 'pid' => $pid];
     }
@@ -1045,6 +1136,14 @@ class ProjektboerseComment
         ]);
 
         ProjektboerseAlert::send_new_comment_alert($pid, $cid);
+
+        if ($cid > 0) {
+            Projektboerse::run_hook('projektboerse_comment_created', [
+                'cid' => $cid,
+                'pid' => (int)$pid,
+                'uid' => (int)$mybb->user['uid'],
+            ]);
+        }
 
         return $cid;
     }

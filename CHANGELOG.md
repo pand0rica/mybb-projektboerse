@@ -6,7 +6,26 @@ Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [3.3.0] – 2026-12-02
+
+### Added
+- **Own hooks for other plugins** (e.g. points/economy plugins), each with an
+  argument array – see README, “For developers: hooks”:
+  - `projektboerse_project_created` (`pid`, `uid`, `project`)
+  - `projektboerse_status_changed` (`pid`, `old_status`, `new_status`, `actor_uid`,
+    `project`, `implementer_uids`) – fires on every real status change, including
+    reject, archive and the deadline task. `implementer_uids` are read before
+    anything is removed.
+  - `projektboerse_comment_created` (`cid`, `pid`, `uid`)
+  - `projektboerse_application_created` (`aid`, `pid`, `uid`)
+  - `projektboerse_application_accepted` (`aid`, `pid`, `uid`, `reviewed_by_uid`)
+
 ### Fixed
+- The acting user of “complete”, “reopen”, “open for applications” and of the
+  status switch on accepting an application was ignored by
+  `ProjektboerseProject::change_status()`; it is now passed through (`actor_uid`).
+  Its third parameter is now the generic acting user instead of only the approver;
+  `approved_at`/`approved_by_uid` are still only set on `pending → active`.
 - **Settings were lost on every deactivate/activate.** `projektboerse_deactivate()` deleted
   all settings and the settinggroup, so every update reset the configuration to the
   defaults. Settings are now removed only in `projektboerse_uninstall()` (dev kit
