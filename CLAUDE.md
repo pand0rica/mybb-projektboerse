@@ -7,7 +7,7 @@ und die Skill `mybb-plugin-dev` (Boilerplate/Conventions/Debugging) haben Vorran
 
 - **Name:** Projektbörse
 - **Codename:** `projektboerse`
-- **Version:** 2.1.0 (Rework des Original-Plugins 1.0.0)
+- **Version:** 3.3.0 (Rework des Original-Plugins 1.0.0)
 - **Ziel-MyBB:** 1.8.x
 - **Ziel-PHP:** 7.4 + 8.x
 - **Architektur:** prozedural-modular
@@ -52,6 +52,22 @@ Status-ENUM in `projects.status`:
 - `modcp_start` → `projektboerse_handle_modcp` – ModCP-Nav + Aktions-Dispatcher.
 - `admin_config_menu` / `admin_config_action_handler` / `admin_config_permissions`
   – ACP-Modul `config-projektboerse`.
+
+## Eigene Hooks (seit 3.3.0, gefeuert über `Projektboerse::run_hook()`)
+
+Konsument u.a. RPG Economy (`integrations/projektboerse.php`) – Namen und
+Argumente nicht ändern, ohne den Konsumenten mitzuziehen. Doku: README
+„For developers: hooks".
+
+- `projektboerse_project_created` – `pid, uid, project` (Ende von `ProjektboerseProject::create()`).
+- `projektboerse_status_changed` – `pid, old_status, new_status, actor_uid, project, implementer_uids`.
+  Gefeuert in `change_status()` sowie `reject()`/`archive()` (die `change_status()` nicht
+  nutzen); nur bei echtem Wechsel. `implementer_uids` werden VOR dem Löschen gelesen
+  (implementation → open). `actor_uid` = 0 bei Task/Automatik.
+- `projektboerse_comment_created` – `cid, pid, uid`.
+- `projektboerse_application_created` – `aid, pid, uid`.
+- `projektboerse_application_accepted` – `aid, pid, uid, reviewed_by_uid` (nach dem
+  Statuswechsel auf implementation, d.h. nach dessen `status_changed`-Hook).
 
 ## Settings (settinggroup `projektboerse`)
 
