@@ -163,8 +163,8 @@ pending → active → open → implementation → completed
 Projektbörse fires its own hooks so other plugins (for example a points or
 economy plugin) can react to activity. Register a listener as usual with
 `$plugins->add_hook('<hook>', 'yourplugin_function');`. The listener receives one
-argument: an array with the keys listed below (passed by reference, but
-Projektbörse does not read it back). All IDs are integers.
+argument: an array with the keys listed below (passed by reference; only the
+extension hooks marked below read it back). All IDs are integers.
 
 | Hook | Fired | Arguments |
 |---|---|---|
@@ -173,6 +173,15 @@ Projektbörse does not read it back). All IDs are integers.
 | `projektboerse_comment_created` | after a feedback comment was saved | `cid`, `pid`, `uid` (author) |
 | `projektboerse_application_created` | after an application was submitted | `aid`, `pid`, `uid` (applicant) |
 | `projektboerse_application_accepted` | after an application was accepted (the applicant is now an implementer) | `aid`, `pid`, `uid` (applicant), `reviewed_by_uid` |
+| `projektboerse_form_fields` *(extension, read back)* | while rendering the ModCP approval form and the full edit form (team view) | `project` (DB row), `context` (`approve` / `edit`), `html` – append your field HTML |
+| `projektboerse_project_saved` | after the approval form or an edit form was saved (`verify_post_check()` already done) | `pid`, `context` (`approve` / `edit`), `actor_uid` |
+| `projektboerse_view_reward` *(extension, read back)* | while rendering the reward on the project page | `project` (DB row), `html` (formatted reward, empty if none) – change or extend it |
+
+Extension fields are your own: store them in your own table, read your inputs
+from `$mybb->get_input()` in `projektboerse_project_saved` and check permissions
+yourself (the edit form is also shown to the submitter of a pending project).
+Example: **RPG Economy** adds a "Reward for implementation" field for the team,
+shows it under "Reward" and splits it among the implementers on completion.
 
 Notes on `projektboerse_status_changed`:
 
