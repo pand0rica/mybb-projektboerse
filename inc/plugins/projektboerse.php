@@ -7,7 +7,7 @@
  *
  * @package projektboerse
  * @author  pand0rica
- * @version 3.3.0
+ * @version 3.4.0
  */
 
 if (!defined("IN_MYBB")) {
@@ -44,7 +44,7 @@ function projektboerse_info(): array
         "website"       => "https://github.com/pand0rica/mybb-projektboerse",
         "author"        => "pand0rica",
         "authorsite"    => "https://github.com/pand0rica",
-        "version"       => "3.3.0",
+        "version"       => "3.4.0",
         "guid"          => "",
         "codename"      => "projektboerse",
         "compatibility" => "18*",

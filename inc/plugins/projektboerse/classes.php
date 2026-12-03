@@ -272,6 +272,26 @@ class Projektboerse
 
         $plugins->run_hooks($hook, $args);
     }
+
+    /**
+     * Wie run_hook(), gibt aber die (von Listenern evtl. veränderten) Argumente
+     * zurück. Für Erweiterungs-Hooks, bei denen Listener z.B. HTML anhängen
+     * (projektboerse_form_fields, projektboerse_view_reward).
+     *
+     * @param string $hook Hook-Name (Präfix projektboerse_).
+     * @param array  $args Hook-Argumente.
+     * @return array Argumente nach allen Listenern.
+     */
+    public static function run_hook_ref(string $hook, array $args): array
+    {
+        global $plugins;
+
+        if (isset($plugins) && is_object($plugins)) {
+            $plugins->run_hooks($hook, $args);
+        }
+
+        return $args;
+    }
 }
 
 /**

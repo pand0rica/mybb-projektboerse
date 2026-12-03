@@ -6,6 +6,21 @@ Versioning: [SemVer](https://semver.org/).
 
 ## [Unreleased]
 
+## [3.4.0] – Unreleased
+
+### Added
+- **Extension hooks** so other plugins can add their own project data without
+  touching Projektbörse (e.g. RPG Economy sets a currency reward per project that
+  is split among the implementers on completion):
+  - `projektboerse_form_fields` (`project`, `context` = `approve`|`edit`, `html`) –
+    listeners append form-field HTML to `html`; rendered in the ModCP approval form
+    and in the full edit form (team view).
+  - `projektboerse_project_saved` (`pid`, `context` = `approve`|`edit`, `actor_uid`) –
+    after the approval form or an edit was saved (CSRF already verified).
+  - `projektboerse_view_reward` (`project`, `html`) – listeners may change or extend
+    the reward HTML on the project page.
+- `Projektboerse::run_hook_ref()` returns the hook arguments after all listeners.
+
 ## [3.3.0] – 2026-12-02
 
 ### Added

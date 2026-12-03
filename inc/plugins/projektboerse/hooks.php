@@ -872,6 +872,14 @@ function projektboerse_modcp_approve_form(): void
             '</div>';
     }
 
+    // Erweiterungs-Hook: andere Plugins (z.B. RPG Economy) hängen eigene Felder an.
+    $extension = Projektboerse::run_hook_ref('projektboerse_form_fields', [
+        'project' => ProjektboerseProject::get($pid),
+        'context' => 'approve',
+        'html'    => '',
+    ]);
+    $groups_field .= (string)($extension['html'] ?? '');
+
     eval('$page = "' . $templates->get('projektboerse_approve_form') . '";');
     output_page($page);
 }
@@ -923,6 +931,11 @@ function projektboerse_modcp_submit_approve(): void
     }
 
     ProjektboerseProject::update($pid, $update);
+    Projektboerse::run_hook('projektboerse_project_saved', [
+        'pid'       => $pid,
+        'context'   => 'approve',
+        'actor_uid' => (int)$mybb->user['uid'],
+    ]);
 
     if (ProjektboerseProject::approve($pid, (int)$mybb->user['uid'])) {
         redirect("modcp.php?action=projektboerse", $lang->projektboerse_approved_success);
@@ -1248,6 +1261,11 @@ function projektboerse_modcp_update(): void
     }
 
     if (ProjektboerseProject::update($pid, $data)) {
+        Projektboerse::run_hook('projektboerse_project_saved', [
+            'pid'       => $pid,
+            'context'   => 'edit',
+            'actor_uid' => (int)$mybb->user['uid'],
+        ]);
         redirect("projektboerse.php?do=view&pid=" . $pid, $lang->projektboerse_updated_success);
     } else {
         error($lang->projektboerse_error);
@@ -1662,7 +1680,15 @@ function projektboerse_view_project(): void
     $project['title']       = htmlspecialchars_uni((string)$project['title']);
     $project['description'] = projektboerse_format_html((string)$project['description']);
     $reward_raw             = (string)($project['reward'] ?? '');
-    $project['reward']      = $reward_raw === '' ? '-' : projektboerse_format_html($reward_raw);
+    $reward_html            = $reward_raw === '' ? '' : projektboerse_format_html($reward_raw);
+
+    // Erweiterungs-Hook: andere Plugins (z.B. RPG Economy) ergänzen die Belohnung.
+    $extension = Projektboerse::run_hook_ref('projektboerse_view_reward', [
+        'project' => ProjektboerseProject::get($pid),
+        'html'    => $reward_html,
+    ]);
+    $reward_html            = (string)($extension['html'] ?? $reward_html);
+    $project['reward']      = $reward_html === '' ? '-' : $reward_html;
 
     // Kommentare (nur Feedback-Phase).
     $comments_section = '';
@@ -1893,6 +1919,11 @@ function projektboerse_update_project(): void
     }
 
     if (ProjektboerseProject::update($pid, $data)) {
+        Projektboerse::run_hook('projektboerse_project_saved', [
+            'pid'       => $pid,
+            'context'   => 'edit',
+            'actor_uid' => (int)$mybb->user['uid'],
+        ]);
         redirect("projektboerse.php?do=view&pid=" . $pid, $lang->projektboerse_updated_success);
     } else {
         error($lang->projektboerse_error);
@@ -2252,6 +2283,14 @@ function projektboerse_render_project_form(array $project, string $form_action, 
             htmlspecialchars_uni($lang->projektboerse_wiki_links_placeholder) . '">' .
             $project['wiki_links'] . '</textarea>' .
             '<span class="projektboerse_hint">' . $lang->projektboerse_wiki_links_hint . '</span></div>';
+
+        // Erweiterungs-Hook: andere Plugins (z.B. RPG Economy) hängen eigene Felder an.
+        $extension = Projektboerse::run_hook_ref('projektboerse_form_fields', [
+            'project' => $project,
+            'context' => 'edit',
+            'html'    => '',
+        ]);
+        $reward_field .= (string)($extension['html'] ?? '');
     }
 
     // Plotting-Gruppen-Checkboxen. Fehlt plottinggroups oder gibt es keine
